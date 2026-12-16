@@ -14,6 +14,7 @@ import { FloatingComposer, liveblocksConfig, LiveblocksPlugin, useEditorStatus, 
 import Loader from '../Loader';
 import FloatingToolbarPlugin from './plugins/FloatingToolbarPlugin';
 import { useThreads } from '@liveblocks/react/suspense';
+import BranchToolbar, { type BranchProps } from './BranchToolbar';
 import Comments from '../Comments';
 import { DeleteModal } from '../DeleteModal';
 
@@ -25,7 +26,8 @@ function Placeholder() {
   return <div className="editor-placeholder">Enter some rich text...</div>;
 }
 
-export function Editor({roomId , currentUserType}:{roomId:string ,currentUserType:UserType}) {
+export function Editor(props: BranchProps) {
+  const { currentUserType, documentId } = props;
   const status = useEditorStatus();
   const { threads } = useThreads();
 
@@ -43,13 +45,14 @@ export function Editor({roomId , currentUserType}:{roomId:string ,currentUserTyp
 
   return (
     <LexicalComposer initialConfig={initialConfig}>
-      <div className="editor-container size-full">
+      <BranchToolbar {...props} />
+      <div className="editor-container flex min-h-0 w-full flex-1 flex-col">
         <div className="toolbar-wrapper flex min-w-full justify-between">
           <ToolbarPlugin />
-          {currentUserType === 'editor' && <DeleteModal roomId={roomId} />}
+          {currentUserType === 'editor' && props.branch === 'main' && <DeleteModal roomId={documentId} />}
         </div>
 
-       <div className="editor-wrapper flex flex-col items-center justify-start">
+       <div className="editor-wrapper flex min-h-0 flex-1 flex-col items-center justify-start">
           {status === 'not-loaded' || status === 'loading' ? <Loader /> : (
             <div className="editor-inner min-h-[1100px] relative mb-5 h-fit w-full max-w-[800px] shadow-md lg:mb-10">
               <RichTextPlugin

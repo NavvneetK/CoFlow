@@ -61,13 +61,13 @@ export const DeleteModal = ({ roomId }: DeleteModalProps) => {
           />
           <DialogTitle>Delete document</DialogTitle>
           <DialogDescription>
-            Are you sure you want to delete this document? This action cannot be
+            Delete this document and all its branches? This action cannot be
             undone.
           </DialogDescription>
         </DialogHeader>
 
         <DialogFooter className="mt-5">
-          <DialogClose asChild className="cursor-pointer w-full bg-dark-400 text-white">
+          <DialogClose className="cursor-pointer w-full bg-dark-400 text-white">
             Cancel
           </DialogClose>
 

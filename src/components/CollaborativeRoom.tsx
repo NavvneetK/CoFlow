@@ -12,7 +12,10 @@ import { updateDocument } from '@/lib/actions/room.actions';
 import Loader from './Loader';
 import ShareModal from './ShareModal';
 
-const CollaborativeRoom = ({ roomId, roomMetadata,users,currentUserType }: {
+const CollaborativeRoom = ({ documentId: roomId, roomId: activeRoom, branch, names, roomMetadata,users,currentUserType }: {
+    documentId: string;
+    branch: string;
+    names: string[];
     roomId: string;
     roomMetadata: {
       title: string;
@@ -78,7 +81,7 @@ const CollaborativeRoom = ({ roomId, roomMetadata,users,currentUserType }: {
 
     return (
       <div>
-        <RoomProvider id={roomId}>
+        <RoomProvider id={activeRoom}>
           <ClientSideSuspense fallback={<Loader/>}>
             <div className='collaborative-room'>
               <Header>
@@ -139,7 +142,7 @@ const CollaborativeRoom = ({ roomId, roomMetadata,users,currentUserType }: {
 
 
               </Header>
-              <Editor roomId={roomId} currentUserType={currentUserType}/>
+              <Editor documentId={roomId} branch={branch} names={names} currentUserType={currentUserType}/>
             </div>
           </ClientSideSuspense>
         </RoomProvider>

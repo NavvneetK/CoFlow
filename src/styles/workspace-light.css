@@ -1,0 +1,62 @@
+/* Scoped to routes with the workspace header, including portalled menus. */
+html[data-workspace-light] {
+  color-scheme: light;
+  background: #f6f8fa;
+  color: #1f2328;
+  --line: #d1d9e0;
+  --muted: #59636e;
+}
+
+[data-workspace-light] :is(.header, .toolbar-wrapper, .toolbar, .editor-inner,
+  .document-list-item, .document-list-empty, .branch-bar, .branch-menu,
+  .branch-menu input, .shad-popover, .shad-dialog, .shad-select-item) {
+  background: white;
+  color: #1f2328;
+  border-color: var(--line);
+}
+
+[data-workspace-light] :is(.header, .document-list-item, .editor-inner) {
+  box-shadow: 0 1px 3px #1f232814, 0 0 0 1px #d1d9e0;
+}
+
+[data-workspace-light] :is(.editor-input, .document-title-input, .shad-select, .share-input) {
+  color: #1f2328;
+  caret-color: #0969da;
+}
+
+[data-workspace-light] :is(.editor-placeholder, .document-list-item .text-blue-100,
+  .view-only-tag, .branch-bar span, .branch-menu span, .branch-menu a, .branch-menu p) {
+  color: var(--muted);
+}
+
+[data-workspace-light] .view-only-tag { background: #eaeef2; }
+[data-workspace-light] .branch-bar button:last-child span { color: inherit; }
+[data-workspace-light] .branch-bar strong,
+[data-workspace-light] .branch-menu button span { color: #1f2328; }
+[data-workspace-light] .branch-menu [role="alert"] { color: #b42318; }
+[data-workspace-light] .branch-menu :is(div, span, button) { border-color: var(--line); }
+[data-workspace-light] .branch-menu input:focus { border-color: #0969da; }
+[data-workspace-light] .branch-bar :is([aria-haspopup], [aria-label="Copy branch link"]) {
+  background: #f6f8fa;
+  border-color: var(--line);
+}
+[data-workspace-light] .branch-menu button:is(:hover, :focus-visible),
+[data-workspace-light] .toolbar button.toolbar-item:is(.active, :hover),
+[data-workspace-light] .toolbar .divider { background: #dbeafe; }
+[data-workspace-light] :is(.toolbar i.format, .header img[alt="CoFlow Logo"],
+  .header img[alt="edit"], .header img[alt="inbox"]) { filter: brightness(0.28); }
+[data-workspace-light] :is(.gradient-blue, .gradient-red, .floating-toolbar) { color: white; }
+
+[data-workspace-light] .lb-root {
+  --lb-dynamic-background: #f6f8fa;
+  --lb-accent-subtle: #ddf4ff;
+  color: #1f2328;
+}
+[data-workspace-light] :is(.lb-comment, .lb-thread-comments, .lb-composer,
+  .lb-comment-reaction, .lb-elevation, .lb-inbox-notification-list-item) {
+  background: white;
+  color: #1f2328;
+}
+[data-workspace-light] :is(.lb-comment-body, .lb-dropdown-item, .lb-dropdown-item-icon,
+  .lb-composer-editor, .lb-comment-author, .lb-inbox-notification-title, .lb-comment-date,
+  .lb-inbox-notification-date, .lb-composer-editor [data-placeholder]) { color: #354052; }

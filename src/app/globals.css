@@ -8,6 +8,7 @@
 @import "@liveblocks/react-lexical/styles.css";
 
 @import "../styles/dark-theme.css";
+@import "../styles/workspace-light.css";
 
 /* ========================================== TAILWIND STYLES */
 @layer base {
@@ -562,4 +563,4 @@
   max-width: 32px !important;
   max-height: 32px !important;
   border-radius: 9999px !important; /* fully rounded */
-/* } */ 
+/* } */

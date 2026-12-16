@@ -5,6 +5,8 @@ import { liveblocks } from '../liveblocks';
 import { revalidatePath } from 'next/cache';
 import { getAccessType, parseStringify } from '../utils';
 import { redirect } from 'next/navigation';
+import { branches, requireEditor, requireMember } from '../branches';
+import { currentUser } from '@clerk/nextjs/server';
 
 
 export const createDocument = async ({ userId, email }: CreateDocumentParams) => {
@@ -35,16 +37,9 @@ export const createDocument = async ({ userId, email }: CreateDocumentParams) =>
   }
 }
 
-export const getDocument = async ({ roomId, userId }: { roomId: string; userId: string }) => {
+export const getDocument = async (roomId: string) => {
   try {
-      const room = await liveblocks.getRoom(roomId);
-    
-      const hasAccess = Object.keys(room.usersAccesses).includes(userId);
-    
-      if(!hasAccess) {
-        throw new Error('You do not have access to this document');
-      }
-    
+      const { room } = await requireMember(roomId);
       return parseStringify(room);
   } catch (error) {
     console.log(`Error happened while getting a room: ${error}`);
@@ -53,6 +48,7 @@ export const getDocument = async ({ roomId, userId }: { roomId: string; userId: 
 
 export const updateDocument = async (roomId: string, title: string) => {
   try {
+    await requireEditor(roomId);
     const updatedRoom = await liveblocks.updateRoom(roomId, {
       metadata: {
         title
@@ -71,9 +67,16 @@ export const updateDocument = async (roomId: string, title: string) => {
 
 export const getDocuments = async (email: string ) => {
   try {
-      const rooms = await liveblocks.getRooms({ userId: email });
-    
-      return parseStringify(rooms);
+      const user = await currentUser();
+      if (!user || user.emailAddresses[0]?.emailAddress !== email) throw Error('Forbidden');
+      const data = [];
+      let cursor: string | undefined;
+      do {
+        const page = await liveblocks.getRooms({ userId: email, startingAfter: cursor });
+        data.push(...page.data.filter(room => !room.id.startsWith('branch:')));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return parseStringify({ data });
   } catch (error) {
     console.log(`Error happened while getting rooms: ${error}`);
   }
@@ -85,9 +88,12 @@ export const updateDocumentAccess = async ({ roomId, email, userType, updatedBy 
       [email]: getAccessType(userType) as AccessType,
     }
 
+    await requireEditor(roomId);
+    const children = await branches(roomId);
     const room = await liveblocks.updateRoom(roomId, { 
       usersAccesses
     })
+    await Promise.all(children.map(child => liveblocks.updateRoom(child.id, { usersAccesses })));
 
     if(room) {
       const notificationId = nanoid();
@@ -116,12 +122,16 @@ export const updateDocumentAccess = async ({ roomId, email, userType, updatedBy 
 
 export const removeCollaborator = async ({ roomId, email }: {roomId: string, email: string}) => {
   try {
-    const room = await liveblocks.getRoom(roomId)
+    const room = await requireEditor(roomId)
 
     if(room.metadata.email === email) {
       throw new Error('You cannot remove yourself from the document');
     }
 
+    const children = await branches(roomId);
+    await Promise.all(children.map(child => liveblocks.updateRoom(child.id, {
+      usersAccesses: { [email]: null }
+    })));
     const updatedRoom = await liveblocks.updateRoom(roomId, {
       usersAccesses: {
         [email]: null
@@ -137,10 +147,14 @@ export const removeCollaborator = async ({ roomId, email }: {roomId: string, ema
 
 export const deleteDocument = async (roomId: string) => {
   try {
+    await requireEditor(roomId);
+    const children = await branches(roomId);
+    await Promise.all(children.map(child => liveblocks.deleteRoom(child.id)));
     await liveblocks.deleteRoom(roomId);
     revalidatePath('/');
-    redirect('/');
   } catch (error) {
     console.log(`Error happened while deleting a room: ${error}`);
+    return;
   }
+  redirect('/');
 }
