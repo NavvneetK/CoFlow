@@ -2,7 +2,6 @@ import React from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { cn } from '@/lib/utils'
-import ThemeSwitch from './ThemeSwitch'
 
 
 const Header = ({children, className}:HeaderProps) => {
@@ -18,7 +17,6 @@ const Header = ({children, className}:HeaderProps) => {
                 // className='mr-2'
             />
         </Link>
-        <ThemeSwitch />
         {children}
       
     </div>

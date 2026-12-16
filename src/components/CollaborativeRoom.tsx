@@ -11,6 +11,7 @@ import Image from 'next/image';
 import { updateDocument } from '@/lib/actions/room.actions';
 import Loader from './Loader';
 import ShareModal from './ShareModal';
+import ThemeSwitch from './ThemeSwitch';
 
 const CollaborativeRoom = ({ documentId: roomId, roomId: activeRoom, branch, names, roomMetadata,users,currentUserType }: {
     documentId: string;
@@ -119,9 +120,9 @@ const CollaborativeRoom = ({ documentId: roomId, roomId: activeRoom, branch, nam
                 </div>
                 
 
-                <div className='flex w-full flex-1 justify-end gap-2 sm:gap-3'>
+                <div className='flex flex-1 items-center justify-end gap-2 sm:gap-3'>
                   <ActiveCollaborators />
-
+                  <ThemeSwitch />
                   <ShareModal
                     roomId={roomId}
                     collaborators={users}

@@ -2,14 +2,19 @@
 import React, { ReactNode } from 'react'
 import { ClientSideSuspense, LiveblocksProvider } from '@liveblocks/react/suspense'
 import Loader from '@/components/Loader';
-import { useUser } from '@clerk/nextjs';
+import { useAuth, useUser } from '@clerk/nextjs';
+import { collaborationAuth } from '@/lib/collaboration-auth';
 import { getClerkUsers, getDocumentUsers } from '@/lib/actions/user.actions';
 
 const Provider = ({children}:{children: ReactNode}) => {
   const { user: clerkUser } = useUser();
+  const { getToken } = useAuth();
+  const authenticate = React.useCallback(
+    () => collaborationAuth(() => getToken({ skipCache: true })), [getToken]
+  );
   return (
     <LiveblocksProvider 
-      authEndpoint="/api/liveblocks-auth"
+      authEndpoint={authenticate}
       resolveUsers={async ({ userIds }) => {
       // Generate a color based on a string (user id)
       function stringToColor(str: string) {

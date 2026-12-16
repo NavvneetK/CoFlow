@@ -9,7 +9,7 @@ html[data-workspace-light] {
 
 [data-workspace-light] :is(.header, .toolbar-wrapper, .toolbar, .editor-inner,
   .document-list-item, .document-list-empty, .branch-bar, .branch-menu,
-  .branch-menu input, .shad-popover, .shad-dialog, .shad-select-item) {
+  .branch-menu input, .branch-review, .shad-popover, .shad-dialog, .shad-select-item) {
   background: white;
   color: #1f2328;
   border-color: var(--line);

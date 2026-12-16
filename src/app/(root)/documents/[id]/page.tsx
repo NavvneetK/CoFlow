@@ -26,13 +26,11 @@ const Document = async ({ params, searchParams }: {
     const email = clerkUser.emailAddresses[0].emailAddress;
     const name = (await searchParams).branch ?? 'main';
     if (name !== 'main' && !validBranch(name)) notFound();
-    const active = name === 'main' ? room : (await requireMember(id, false, name).catch(() => notFound())).room;
-    const names = await branchNames(id, email).catch(() => ['main']);
-    if (!names.includes(name)) names.push(name);
-
-    // Assess the permissions of the user to access the document
-    const userIds=Object.keys(room.usersAccesses);
-    const users=await getClerkUsers({userIds});
+    const [active, names, users] = await Promise.all([
+      name === 'main' ? room : requireMember(id, false, name).then(result => result.room).catch(() => notFound()),
+      branchNames(id, email).catch(() => ['main']),
+      getClerkUsers({ userIds: Object.keys(room.usersAccesses) }),
+    ]);
 
     const userData = (users ?? [])
       .filter((user): user is User => user !== undefined && user !== null)

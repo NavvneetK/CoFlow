@@ -32,6 +32,7 @@ require.cache[require.resolve('../src/lib/liveblocks')] = { exports: { liveblock
 const { createBranch, refreshBranches } = require('../src/lib/actions/branch.actions');
 const { branchId } = require('../src/lib/branches');
 const { uniqueBranches } = require('../src/lib/branch-name');
+const { compareBranch, mergeBranch } = require('../src/lib/actions/merge.actions');
 
 test('initial and refreshed menus contain one main and one row per branch', () => {
   assert.deepEqual(uniqueBranches(['main', 'main', 'draft', 'draft'], 'draft'), ['main', 'draft']);
@@ -42,6 +43,44 @@ test('initial and refreshed menus contain one main and one row per branch', () =
 test.beforeEach(() => {
   rooms.clear();
   emailAddress = 'editor@example.org';
+});
+
+test('preview combines independent edits, blocks stale merges and applies exactly once', async () => {
+  await liveblocks.createRoom('doc', { usersAccesses: {
+    [emailAddress]: ['room:write'], 'reader@example.org': ['room:read'],
+  } });
+  const main = rooms.get('doc').doc.get('root', Y.XmlText);
+  const paragraph = new Y.XmlText();
+  main.insertEmbed(0, paragraph);
+  const marker = new Y.Map();
+  marker.set('__type', 'text');
+  paragraph.insertEmbed(0, marker);
+  paragraph.insert(1, 'base');
+  assert.equal(await createBranch('doc', 'main', 'draft'), null);
+  const draft = rooms.get(branchId('doc', 'draft')).doc.get('root', Y.XmlText).toDelta()[0].insert;
+  draft.insert(5, ' draft');
+  const first = await compareBranch('doc', 'draft');
+  assert.equal(first.sourceText, 'base draft');
+  paragraph.insert(1, 'main ');
+  assert.equal(await mergeBranch('doc', 'draft', first.version), 'stale');
+  const preview = await compareBranch('doc', 'draft');
+  assert.equal(preview.before, 'main base');
+  assert.equal(preview.after, 'main base draft');
+  emailAddress = 'reader@example.org';
+  assert.equal((await compareBranch('doc', 'draft')).after, preview.after);
+  await assert.rejects(mergeBranch('doc', 'draft', preview.version), /Forbidden/);
+  emailAddress = 'editor@example.org';
+  assert.equal(await mergeBranch('doc', 'draft', preview.version), 'merged');
+  const done = await compareBranch('doc', 'draft');
+  assert.equal(done.before, preview.after);
+  assert.equal(done.sourceText, first.sourceText);
+  assert.equal(done.changed, false);
+  assert.equal(await mergeBranch('doc', 'draft', done.version), 'unchanged');
+  draft.delete(5, 6);
+  const deletion = await compareBranch('doc', 'draft');
+  assert.equal(deletion.after, 'main base');
+  assert.equal(await mergeBranch('doc', 'draft', deletion.version), 'merged');
+  assert.equal((await compareBranch('doc', 'draft')).before, 'main base');
 });
 
 test('fork, independent edits, nested fork, duplicate and viewer protection', async () => {

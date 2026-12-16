@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { useStatus } from '@liveblocks/react/suspense';
 import { useEditorStatus } from '@liveblocks/react-lexical';
 import { Check, ChevronDown, Copy, ExternalLink, GitBranch, GitFork, Plus, Search, X } from 'lucide-react';
 import { createBranch, refreshBranches } from '@/lib/actions/branch.actions';
 import { uniqueBranches, validBranch } from '@/lib/branch-name';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import BranchReview from './BranchReview';
 
 export type BranchProps = {
   documentId: string;
@@ -28,7 +30,11 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
   const [list, setList] = useState(() => uniqueBranches(names, branch));
   const branchUrl = (name: string) => branchPath(documentId, name);
   const [query, setQuery] = useState('');
-  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const [switching, startTransition] = useTransition();
+  const [creating, setCreating] = useState(false);
+  const busy = creating || switching;
+  const switchTo = (next: string) => startTransition(() => router.push(branchUrl(next)));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -71,16 +77,16 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
 
   async function create() {
     if (!ready || busy || !canCreate || !validBranch(name)) return;
-    setBusy(true);
+    setCreating(true);
     setError('');
     try {
       const message = await createBranch(documentId, branch, name);
       if (message) setError(message);
-      else window.location.assign(branchUrl(name));
+      else switchTo(name);
     } catch {
       setError('Could not confirm creation. Reopen the menu to check.');
     } finally {
-      setBusy(false);
+      setCreating(false);
     }
   }
 
@@ -111,7 +117,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing || !ready || busy) return;
                 if (list.includes(name)) {
                   if (name === branch) toggle(false);
-                  else window.location.assign(branchUrl(name));
+                  else switchTo(name);
                 } else if (name) void create();
               }} />
           </div>
@@ -120,7 +126,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
             {matches.map(item => (
               <div key={item} className="flex items-center">
               <button className={row} disabled={!ready || busy} aria-current={item === branch ? 'true' : undefined}
-                onClick={() => item === branch ? toggle(false) : window.location.assign(branchUrl(item))}>
+                onClick={() => item === branch ? toggle(false) : switchTo(item)}>
                 <Check size={16} className={item === branch ? 'shrink-0' : 'invisible shrink-0'} />
                 <span className="break-all">{item}</span>
                 {item === 'main' && <span className="ml-auto rounded-full border border-[#3d444d] px-2 text-xs text-[#9198a1]">default</span>}
@@ -135,12 +141,13 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
           {canCreate && (validBranch(name) ? (
             <button className={row + ' border-t border-[#30363d] py-3'} disabled={!ready || busy} onClick={create}>
               <Plus size={17} className="shrink-0" />
-              <span className="break-all">{busy ? 'Creating' : 'Create branch'} <strong>{name}</strong>
+              <span className="break-all">{creating ? 'Creating' : 'Create branch'} <strong>{name}</strong>
                 <span className="block text-xs text-[#9198a1]">from {branch}</span>
               </span>
             </button>
           ) : <p className="px-4 pb-3 text-xs text-[#e3b341]">Use 1–40 letters, digits, underscores or hyphens. Start with a letter or digit. Main is reserved.</p>)}
           {error && <p role="alert" className="px-4 pb-3 text-xs text-[#ff7b72]">{error}</p>}
+          {switching && <p role="status" className="px-4 pb-3 text-xs">Switching branches…</p>}
           {!ready && <p className="px-4 pb-3 text-xs text-[#e3b341]">Waiting for document sync before switching.</p>}
         </PopoverContent>
       </Popover>
@@ -151,6 +158,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
         {notice || <><span className={`size-2 shrink-0 rounded-full ${ready ? 'bg-[#3fb950]' : 'bg-[#d29922]'}`} />
           {!connected ? 'Connecting…' : ready ? 'Synced' : 'Syncing…'}</>}
       </span>
+      {branch !== 'main' && <BranchReview id={documentId} branch={branch} editor={editor} ready={ready} />}
       <button onClick={copyLink} className={control} aria-label="Copy branch link" title="Copy branch link">
         <Copy size={15} /><span className="hidden md:inline">Copy link</span>
       </button>
