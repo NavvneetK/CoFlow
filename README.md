@@ -1,6 +1,17 @@
-# Coflow
+# CoFlow
 
-Coflow is a modern, collaborative document editor built with Next.js, Liveblocks, Lexical, and Clerk. It enables real-time editing, commenting, and sharing of documents with a beautiful, responsive UI. Coflow is designed for teams and individuals who want seamless, secure, and interactive document collaboration.
+[Open CoFlow](https://coflow-editor.vercel.app/) to write together in real time, try an edit on a separate document branch, and review how it would change the shared version before merging.
+
+## Try document branching
+
+1. Sign in, create a document, and write a paragraph on `main`. Existing documents open on `main` automatically.
+2. Wait for **Synced**, choose **New branch**, and enter a name such as `draft-1`. Names can contain up to 40 letters, digits, hyphens or underscores and must start with a letter or digit.
+3. Edit the draft. Use **Copy link** to send a collaborator to the same branch. Grant access with **Share** first. A link alone does not grant access.
+4. Open the branch menu to switch versions or open a second tab. People on the same branch edit together. Edits on separate branches stay separate until a merge.
+5. From the draft, select **Compare**, then **Review merge result**. Green lines are additions and red lines are removals. Check overlapping edits carefully. Yjs combines them automatically.
+6. Choose **Confirm merge into main**. The source branch remains available. If either version changed since the preview, refresh the comparison before confirming.
+
+Viewers can compare branches. Editors can create and merge them. The preview shows text, while the merge also carries formatting. Comment threads stay in their original rooms. Deleting a document removes all its branches.
 
 ---
 
@@ -29,7 +40,7 @@ Coflow is a modern, collaborative document editor built with Next.js, Liveblocks
 
 ### Modern UI/UX
 - **Responsive Design:** Works beautifully on desktop and mobile.
-- **Dark Mode:** Stylish dark theme for comfortable editing.
+- **Light and dark modes.** Use the sun or moon beside notifications on the dashboard or beside Share in the editor. Your browser remembers the preference.
 - **shadcn/ui & Radix UI:** Accessible, customizable UI components.
 
 ### Performance & Reliability
@@ -59,16 +70,14 @@ Coflow is a modern, collaborative document editor built with Next.js, Liveblocks
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/your-username/coflow.git
-cd coflow
+git clone https://github.com/NavvneetK/CoFlow.git
+cd CoFlow
 ```
 
 ### 2. Install dependencies
 
 ```bash
-npm install
-# or
-yarn install
+npm ci
 ```
 
 ### 3. Set up environment variables
@@ -87,7 +96,20 @@ LIVEBLOCKS_SECRET_KEY=your_liveblocks_secret_key
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to see Coflow in action.
+Open [http://localhost:3000](http://localhost:3000) and sign in.
+
+### Checks and deployment
+
+```bash
+node --test tests/branches.cjs tests/collaboration-auth.cjs
+npx tsc --noEmit
+npm run lint
+npm run build
+```
+
+The tests use in-memory Yjs documents and simulated authentication requests. For an end-to-end check, open two signed-in browser sessions on the same branch, verify live edits, then move one session to another branch and verify isolation.
+
+Vercel builds previews for Git feature branches and deploys the Git `main` branch to production. Configure the Clerk and Liveblocks variables in Vercel for each environment. Keep secret keys out of Git. Merging a document in the editor does not trigger a site deployment.
 
 ---
 
@@ -108,7 +130,8 @@ Open [http://localhost:3000](http://localhost:3000) to see Coflow in action.
 - `src/components/` — UI components (Editor, Comments, Toolbar, etc.)
 - `src/lib/` — Utility functions, server actions, and API integrations
 - `public/` — Static assets (SVGs, icons)
-- `styles/` — Global and theme CSS
+- `src/styles/` — Editor and workspace themes
+- `tests/` — Branch, merge, and authentication checks
 
 ---
 
