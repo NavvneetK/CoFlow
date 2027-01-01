@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useStatus } from '@liveblocks/react/suspense';
 import { useEditorStatus } from '@liveblocks/react-lexical';
 import { Check, ChevronDown, Copy, ExternalLink, GitBranch, GitCompare, GitFork, Plus, Search, X } from 'lucide-react';
-import { createBranch, refreshBranches } from '@/lib/actions/branch.actions';
+import { createBranch, refreshDirectory } from '@/lib/actions/branch.actions';
+import BranchWorkspace from './BranchWorkspace';
 import { uniqueBranches, validBranch } from '@/lib/branch-name';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 
@@ -13,6 +14,7 @@ export type BranchProps = {
   documentId: string;
   branch: string;
   names: string[];
+  labels: Record<string, string>;
   currentUserType: UserType;
 };
 
@@ -20,7 +22,8 @@ function branchPath(id: string, name: string) {
   return '/documents/' + encodeURIComponent(id) + (name === 'main' ? '' : '?branch=' + encodeURIComponent(name));
 }
 
-export default function BranchToolbar({ documentId, branch, names, currentUserType }: BranchProps) {
+export default function BranchToolbar({ documentId, branch, names, labels: initialLabels, currentUserType }: BranchProps) {
+  const [labels, setLabels] = useState(initialLabels);
   const connected = useStatus() === 'connected';
   const status = useEditorStatus();
   const ready = connected && status === 'synchronized';
@@ -39,14 +42,16 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
   const [notice, setNotice] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const name = query.trim();
-  const matches = list.filter(item => item.toLowerCase().includes(name.toLowerCase()));
-  const canCreate = editor && !!name && !list.includes(name);
+  const matches = list.filter(item => [item, labels[item]].some(value => value?.toLowerCase().includes(name.toLowerCase())));
+  const canCreate = editor && !!name && !list.includes(name) && !Object.values(labels).includes(name);
 
   useEffect(() => {
     if (!open || !connected || newBranch) return;
     let active = true;
-    refreshBranches(documentId).then(items => {
-      if (active) setList(uniqueBranches(items, branch));
+    refreshDirectory(documentId).then(items => {
+      if (!active) return;
+      setLabels(items.labels);
+      setList(uniqueBranches(items.names, branch));
     }).catch(() => {
       if (active) setError('Could not refresh branches. Showing the last known list.');
     });
@@ -98,7 +103,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
       <Popover modal open={open} onOpenChange={toggle}>
         <PopoverTrigger className={control + ' min-w-0 max-w-[48vw] sm:max-w-xs'} aria-label={`Switch branches, current branch ${branch}`} title={branch}>
           <GitBranch size={16} className="shrink-0 text-[#9198a1]" />
-          <span className="truncate">{branch}</span>
+          <span className="truncate">{labels[branch] || branch}</span>
           <ChevronDown size={14} className="shrink-0" />
         </PopoverTrigger>
         <PopoverContent align="start" sideOffset={7} collisionPadding={10} aria-label="Switch branches"
@@ -116,16 +121,17 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
               onChange={event => { setQuery(event.target.value); setError(''); }}
               onKeyDown={event => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing || !ready || busy) return;
-                if (list.includes(name)) {
+                const match = list.find(item => item === name || labels[item] === name);
+                if (match) {
                   if (newBranch) return;
-                  if (name === branch) toggle(false);
-                  else switchTo(name);
+                  if (match === branch) toggle(false);
+                  else switchTo(match);
                 } else if (name) void create();
               }} />
           </div>
           {newBranch ? <div className="px-4 pb-3 text-xs">
             <p className="flex items-center gap-2"><GitFork size={14}/>Branch from <strong className="truncate">{branch}</strong></p>
-            {list.includes(name) && <p role="alert" className="mt-2">This name is already in use.</p>}
+            {name && !canCreate && <p role="alert" className="mt-2">This name is already in use.</p>}
           </div> : <>
           <div className="border-b border-[#30363d] px-4 pb-2 text-xs font-semibold text-[#9198a1]">Branches</div>
           <div className="max-h-64 overflow-y-auto py-1">
@@ -134,7 +140,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
               <button className={row} disabled={!ready || busy} aria-current={item === branch ? 'true' : undefined}
                 onClick={() => item === branch ? toggle(false) : switchTo(item)}>
                 <Check size={16} className={item === branch ? 'shrink-0' : 'invisible shrink-0'} />
-                <span className="break-all">{item}</span>
+                <span className="break-all">{labels[item] || item}</span>
                 {item === 'main' && <span className="ml-auto rounded-full border border-[#3d444d] px-2 text-xs text-[#9198a1]">default</span>}
               </button>
               <a href={branchUrl(item)} target="_blank" rel="noopener noreferrer"
@@ -160,7 +166,12 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
       <span className="hidden items-center gap-1.5 text-[#9198a1] sm:flex">
         <GitFork size={15} /><strong className="text-[#f0f6fc]">{list.length}</strong>{list.length === 1 ? 'Branch' : 'Branches'}
       </span>
-      <span role="status" className="ml-auto flex items-center gap-2 text-xs text-[#9198a1]">
+      <BranchWorkspace id={documentId} branch={branch} editor={editor} ready={ready}
+        onUpdate={() => refreshDirectory(documentId).then(items => {
+          setLabels(items.labels);
+          setList(items.names);
+        }).catch(() => setNotice('Reopen the branch list to refresh'))} />
+      <span role="status" className="ml-auto hidden items-center gap-2 text-xs text-[#9198a1] sm:flex">
         {notice || <><span className={`size-2 shrink-0 rounded-full ${ready ? 'bg-[#3fb950]' : 'bg-[#d29922]'}`} />
           {!connected ? 'Connecting…' : ready ? 'Synced' : 'Syncing…'}</>}
       </span>

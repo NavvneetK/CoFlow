@@ -1,6 +1,6 @@
 'use server';
 
-import { createHash } from 'node:crypto';
+import { checkpoint, copyContent, digest as hash, documentFrom } from '../revisions';
 import * as Y from 'yjs';
 import { memberEmail, memberRoom } from '../branches';
 import { validBranch } from '../branch-name';
@@ -28,8 +28,15 @@ function readText(node: Y.XmlText, depth = 0): string {
   return parts.join(depth === 0 ? '\n' : '');
 }
 
-function hash(bytes: Uint8Array) {
-  return createHash('sha256').update(bytes).digest('hex');
+function blocks(doc: Y.Doc) {
+  const result = new Map<string, Y.XmlText>();
+  for (const { insert } of doc.get('root', Y.XmlText).toDelta()) {
+    if (insert instanceof Y.XmlText) {
+      const { client, clock } = Y.createRelativePositionFromTypeIndex(insert, 0).type!;
+      result.set(client + '-' + clock, insert);
+    }
+  }
+  return result;
 }
 
 async function snapshots(id: string, name: string, write: boolean) {
@@ -37,11 +44,36 @@ async function snapshots(id: string, name: string, write: boolean) {
   const email = await memberEmail();
   const versions = await Promise.all(['main', name].map(async branch => {
     const { room } = await memberRoom(id, email, write, branch);
-    const bytes = new Uint8Array(await liveblocks.getYjsDocumentAsBinaryUpdate(room.id));
-    return { bytes, writable: room.usersAccesses[email]?.some(access => access === 'room:write') };
+    const key = String(room.metadata.fork || '');
+    const [snapshot, fork] = await Promise.all([
+      liveblocks.getYjsDocumentAsBinaryUpdate(room.id),
+      !write && branch !== 'main' && key.startsWith('revision:' + id + ':')
+        ? liveblocks.getYjsDocumentAsBinaryUpdate(key) : null,
+    ]);
+    return { bytes: new Uint8Array(snapshot), room, fork };
   }));
   const [base, incoming] = versions.map(version => version.bytes);
-  return { base, incoming, version: hash(base) + hash(incoming), canMerge: versions.every(version => version.writable) };
+  const editors = Object.keys(versions[0].room.usersAccesses).filter(user =>
+    versions.every(({ room }) => room.usersAccesses[user]?.some(p => p === 'room:write')));
+  const source = versions[1].room;
+  const version = hash(base) + hash(incoming);
+  const reviewer = String(source.metadata.reviewer || '');
+  const approved = reviewer !== '' && editors.includes(reviewer) && source.metadata.approved === version;
+  return { base, incoming, version, source, email, editors, reviewer, approved, forkBytes: versions[1].fork, canMerge: editors.includes(email) };
+}
+
+export async function reviewRequest(id: string, name: string, version: string, action: 'request' | 'approve' | 'close', reviewer = '') {
+  const current = await snapshots(id, name, true);
+  if (current.version !== version) throw Error('Stale');
+  const { source, email, editors } = current;
+  if (action === 'request') {
+    if (reviewer === email || !editors.includes(reviewer) || current.reviewer) throw Error('Invalid reviewer');
+    await liveblocks.updateRoom(source.id, { metadata: { reviewer, requester: email, approved: null } });
+  } else if (action === 'approve' && email === current.reviewer && email !== source.metadata.requester) {
+    await liveblocks.updateRoom(source.id, { metadata: { approved: version } });
+  } else if (action === 'close' && email === source.metadata.requester) {
+    await liveblocks.updateRoom(source.id, { metadata: { reviewer: null, requester: null, approved: null } });
+  } else throw Error('Forbidden');
 }
 
 function applyBranch(target: Y.Doc, incoming: Uint8Array) {
@@ -53,8 +85,20 @@ function applyBranch(target: Y.Doc, incoming: Uint8Array) {
   return updates.length ? Y.mergeUpdates(updates) : null;
 }
 
-export async function compareBranch(id: string, name: string) {
-  const { base, incoming, version, canMerge } = await snapshots(id, name, false);
+function resolveBlocks(target: Y.Doc, left: Y.Doc, right: Y.Doc, choices: Record<string, string>) {
+  const originals = blocks(left);
+  const drafts = blocks(right);
+  const merged = blocks(target);
+  for (const [key, side] of Object.entries(choices)) {
+    const from = side === 'main' ? originals.get(key) : side === 'draft' ? drafts.get(key) : undefined;
+    const to = merged.get(key);
+    if (!from || !to) throw Error('Invalid choice');
+    copyContent(to, from);
+  }
+}
+
+export async function compareBranch(id: string, name: string, choices: Record<string, string> = {}) {
+  const { base, incoming, version, canMerge, email, editors, source, reviewer, approved, forkBytes } = await snapshots(id, name, false);
   const target = new Y.Doc();
   const branch = new Y.Doc();
   try {
@@ -64,30 +108,80 @@ export async function compareBranch(id: string, name: string) {
     Y.applyUpdate(branch, incoming);
     const before = readText(root);
     const sourceText = readText(other);
+    const overlaps: { key: string; main: string; draft: string; combined: string }[] = [];
+    if (forkBytes) {
+      const fork = documentFrom(new Uint8Array(forkBytes));
+      const left = blocks(target);
+      const right = blocks(branch);
+      for (const [key, original] of blocks(fork)) {
+        const a = left.get(key);
+        const b = right.get(key);
+        if (!a || !b) continue;
+        const main = readText(a, 1);
+        const draft = readText(b, 1);
+        const prior = readText(original, 1);
+        if (main !== prior && draft !== prior && main !== draft) overlaps.push({ key, main, draft, combined: '' });
+      }
+      fork.destroy();
+    }
     // Capture only the CRDT operations main has not received, including deletions.
     const update = applyBranch(target, incoming);
+    const merged = blocks(target);
+    for (const conflict of overlaps) conflict.combined = readText(merged.get(conflict.key)!, 1);
+    if (Object.keys(choices).length) {
+      const left = documentFrom(base);
+      try {
+        resolveBlocks(target, left, branch, choices);
+      } finally {
+        left.destroy();
+      }
+    }
     const after = readText(root);
-    return { before, sourceText, after, version, changed: !!update, canMerge };
+    return { before, sourceText, after, version, changed: !!update, canMerge, overlaps,
+      reviewer, approved, assigned: reviewer === email, requested: source.metadata.requester === email,
+      editors: canMerge ? editors.filter(user => user !== email) : [] };
   } finally {
     target.destroy();
     branch.destroy();
   }
 }
 
-export async function mergeBranch(id: string, name: string, version: string) {
+export async function mergeBranch(id: string, name: string, version: string, choices: Record<string, string> = {}) {
   const current = await snapshots(id, name, true);
   if (version !== current.version) return 'stale';
+  if (current.reviewer && (!current.approved || Object.keys(choices).length)) throw Error('Review required');
   const target = new Y.Doc();
   try {
     target.get('root', Y.XmlText);
     Y.applyUpdate(target, current.base);
     const update = applyBranch(target, current.incoming);
     if (!update) return 'unchanged';
-    await liveblocks.sendYjsBinaryUpdate(id, update);
+    let outgoing = update;
+    if (Object.keys(choices).length) {
+      const left = documentFrom(current.base);
+      const right = documentFrom(current.incoming);
+      const vector = Y.encodeStateVector(left);
+      try {
+        resolveBlocks(target, left, right, choices);
+        outgoing = Y.encodeStateAsUpdate(target, vector);
+      } finally {
+        left.destroy();
+        right.destroy();
+      }
+    }
+    await checkpoint(id, 'main', 'Before merging ' + name, current.email, current.base);
+    // A checkpoint upload can take long enough for permissions, approval or content to change.
+    const latest = await snapshots(id, name, true);
+    if (latest.version !== version || latest.reviewer !== current.reviewer || latest.approved !== current.approved) return 'stale';
+    await liveblocks.sendYjsBinaryUpdate(id, outgoing);
     // A collaborator can write between validation and upload. Verify the saved
     // state before reporting success, including formatting and deletions.
     const saved = new Uint8Array(await liveblocks.getYjsDocumentAsBinaryUpdate(id));
-    return hash(saved) === hash(Y.encodeStateAsUpdate(target)) ? 'merged' : 'unverified';
+    if (hash(saved) !== hash(Y.encodeStateAsUpdate(target))) return 'unverified';
+    await liveblocks.updateRoom(current.source.id, { metadata: {
+      merged: new Date().toISOString(), reviewer: null, requester: null, approved: null,
+    } });
+    return 'merged';
   } finally {
     target.destroy();
   }

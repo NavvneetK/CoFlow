@@ -47,7 +47,7 @@ html[data-workspace-light] {
 .branch-review button:disabled { cursor: default; }
 @media (max-width: 520px) {
   .branch-bar { padding-inline: 8px; gap: 5px; }
-  .branch-bar button { padding-inline: 8px; }
+  .branch-bar :is(button, a) { padding-inline: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .branch-review, .branch-menu { animation: none; }

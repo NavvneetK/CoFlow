@@ -11,7 +11,7 @@ const rooms = new Map();
 const liveblocks = {
   getRoom: async id => rooms.get(id),
   getRooms: async ({ query, startingAfter }) => {
-    const items = [...rooms.values()].filter(r => r.metadata?.documentId === query.metadata.documentId);
+    const items = [...rooms.values()].filter(r => Object.entries(query.metadata).every(([key, value]) => r.metadata[key] === value));
     const offset = Number(startingAfter || 0);
     return { data: items.slice(offset, offset + 1), nextCursor: offset + 1 < items.length ? String(offset + 1) : null };
   },
@@ -19,7 +19,10 @@ const liveblocks = {
     if (rooms.has(id)) throw Object.assign(Error('Duplicate'), { status: 409 });
     rooms.set(id, { id, metadata: {}, usersAccesses: {}, ...options, doc: new Y.Doc() });
   },
-  updateRoom: async (id, patch) => Object.assign(rooms.get(id), patch),
+  updateRoom: async (id, patch) => {
+    const room = rooms.get(id);
+    return Object.assign(room, patch, { metadata: { ...room.metadata, ...patch.metadata } });
+  },
   deleteRoom: async id => rooms.delete(id),
   getYjsDocumentAsBinaryUpdate: async id => Y.encodeStateAsUpdate(rooms.get(id).doc).buffer,
   sendYjsBinaryUpdate: async (id, bytes) => Y.applyUpdate(rooms.get(id).doc, bytes),
@@ -34,6 +37,66 @@ const { branchId } = require('../src/lib/branches');
 const { uniqueBranches } = require('../src/lib/branch-name');
 const { compareBranch, mergeBranch } = require('../src/lib/actions/merge.actions');
 const { compareLines, changedPhrase } = require('../src/lib/branch-diff');
+const { reviewRequest } = require('../src/lib/actions/merge.actions');
+const { manageBranch, workspace, saveRevision, restoreRevision } = require('../src/lib/actions/history.actions');
+
+test('review assignment gates merging and approval expires on edits', async () => {
+  const author = emailAddress;
+  const peer = 'peer@example.org';
+  await liveblocks.createRoom('doc', { usersAccesses: { [author]: ['room:write'], [peer]: ['room:write'] } });
+  await createBranch('doc', 'main', 'draft');
+  const draft = rooms.get(branchId('doc', 'draft')).doc.get('root', Y.XmlText);
+  draft.insert(0, 'request');
+  const { version } = await compareBranch('doc', 'draft');
+  await reviewRequest('doc', 'draft', version, 'request', peer);
+  await assert.rejects(reviewRequest('doc', 'draft', version, 'approve'));
+  await assert.rejects(mergeBranch('doc', 'draft', version));
+  emailAddress = peer;
+  await reviewRequest('doc', 'draft', version, 'approve');
+  draft.insert(0, 'changed ');
+  const next = await compareBranch('doc', 'draft');
+  assert.equal(next.approved, false);
+  await assert.rejects(mergeBranch('doc', 'draft', next.version));
+  await reviewRequest('doc', 'draft', next.version, 'approve');
+  assert.equal(await mergeBranch('doc', 'draft', next.version), 'merged');
+  assert.equal((await workspace('doc', 'main')).history.length, 1);
+});
+
+test('resolve overlapping paragraph edits, restore a checkpoint and manage a branch', async () => {
+  await liveblocks.createRoom('doc', { usersAccesses: { [emailAddress]: ['room:write'] } });
+  const root = rooms.get('doc').doc.get('root', Y.XmlText);
+  const p = new Y.XmlText();
+  root.insertEmbed(0, p);
+  p.setAttribute('__tag', 'h1');
+  const marker = new Y.Map();
+  marker.set('__type', 'text');
+  p.insertEmbed(0, marker);
+  p.insert(1, 'original');
+  await saveRevision('doc', 'main', 'Initial');
+  const { key } = (await workspace('doc', 'main')).history[0];
+  await createBranch('doc', 'main', 'draft');
+  const draft = rooms.get(branchId('doc', 'draft')).doc.get('root', Y.XmlText).toDelta()[0].insert;
+  p.insert(1, 'main ');
+  draft.insert(1, 'draft ');
+  const review = await compareBranch('doc', 'draft');
+  const choices = { [review.overlaps[0].key]: 'draft' };
+  assert.equal((await compareBranch('doc', 'draft', choices)).after, '# draft original');
+  assert.equal(await mergeBranch('doc', 'draft', review.version, choices), 'merged');
+  assert.equal((await compareBranch('doc', 'draft')).before, '# draft original');
+  const version = await restoreRevision('doc', 'main', key);
+  await assert.rejects(restoreRevision('doc', 'main', key, 'stale'));
+  assert.equal(await restoreRevision('doc', 'main', key, version), 'restored');
+  assert.equal((await compareBranch('doc', 'draft')).before, '# original');
+  await manageBranch('doc', 'draft', 'rename', 'proposal');
+  assert.equal((await workspace('doc', 'main')).tree[0].label, 'proposal');
+  for (const state of ['archived', 'trash']) {
+    await manageBranch('doc', 'draft', state);
+    assert.deepEqual(await refreshBranches('doc'), ['main']);
+    await assert.rejects(compareBranch('doc', 'draft'));
+    await manageBranch('doc', 'draft', 'active');
+    assert.deepEqual(await refreshBranches('doc'), ['main', 'draft']);
+  }
+});
 
 test('comparison groups nearby replacements and bounds large rewrites', () => {
   const shared = 'unchanged\n'.repeat(5000);
@@ -57,7 +120,7 @@ test('a concurrent write during confirmation requires checking main', async t =>
   const review = await compareBranch('doc', 'draft');
   const send = liveblocks.sendYjsBinaryUpdate;
   t.mock.method(liveblocks, 'sendYjsBinaryUpdate', async (id, bytes) => {
-    main.insert(0, 'concurrent ');
+    if (id === 'doc') main.insert(0, 'concurrent ');
     await send(id, bytes);
   });
   assert.equal(await mergeBranch('doc', 'draft', review.version), 'unverified');
@@ -163,7 +226,7 @@ test('fork, independent edits, nested fork, duplicate and viewer protection', as
   }
   emailAddress = 'reader@example.org';
   assert.ok(await createBranch('doc', 'main', 'denied'));
-  assert.equal(rooms.size, 3);
+  assert.equal(rooms.size, 5); // main, two branches and their private fork snapshots
 });
 
 test('concurrent creation reserves one name, lists all pages and checks source access', async () => {

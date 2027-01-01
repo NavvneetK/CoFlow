@@ -1,12 +1,18 @@
 'use server';
 
-import { branchId, branchNames, memberRoom, requireMember } from '../branches';
+import { branchDirectory, branchId, branchNames, memberRoom, requireMember } from '../branches';
 import { validBranch } from '../branch-name';
 import { liveblocks } from '../liveblocks';
+import { checkpoint } from '../revisions';
 
 export async function refreshBranches(id: string) {
   const { email } = await requireMember(id);
   return branchNames(id, email);
+}
+
+export async function refreshDirectory(id: string) {
+  const { email } = await requireMember(id);
+  return branchDirectory(id, email);
 }
 
 export async function createBranch(id: string, source: string, name: string) {
@@ -24,13 +30,21 @@ export async function createBranch(id: string, source: string, name: string) {
       liveblocks.getYjsDocumentAsBinaryUpdate(from),
     ]);
     if (reservation.status === 'rejected') throw reservation.reason;
+    let fork: string | undefined;
     try {
       if (snapshot.status === 'rejected') throw snapshot.reason;
-      await liveblocks.sendYjsBinaryUpdate(target, new Uint8Array(snapshot.value));
+      const bytes = new Uint8Array(snapshot.value);
+      const [seed, history] = await Promise.allSettled([
+        liveblocks.sendYjsBinaryUpdate(target, bytes),
+        checkpoint(id, name, 'Forked from ' + source, email, bytes),
+      ]);
+      if (history.status === 'rejected') throw history.reason;
+      fork = history.value;
+      if (seed.status === 'rejected') throw seed.reason;
       const { room: main } = await memberRoom(id, email, true);
       try {
         await liveblocks.updateRoom(target, {
-          metadata: { documentId: id, branch: name },
+          metadata: { documentId: id, branch: name, parent: source, fork },
           usersAccesses: main.usersAccesses,
         });
       } catch (error) {
@@ -41,6 +55,7 @@ export async function createBranch(id: string, source: string, name: string) {
       }
       return null;
     } catch (error) {
+      if (fork) await liveblocks.deleteRoom(fork);
       await liveblocks.deleteRoom(target);
       throw error;
     }

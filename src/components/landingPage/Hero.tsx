@@ -5,7 +5,7 @@ import { TextGenerateEffect } from './TextGenerateEffect';
 
 const Hero = () => {
   return (
-    <div className="pb-20 pt-20">
+    <div className="relative isolate py-20 text-center">
       {/**
        *  UI: Spotlights
        *  Link: https://ui.aceternity.com/components/spotlight
@@ -28,8 +28,7 @@ const Hero = () => {
        *  0.2 to 0.03
        */}
       <div
-        className="h-screen w-full bg-black-100 bg-grid-white/[0.03] bg-grid-black-100/[0.2]
-       absolute top-0 left-0 flex items-center justify-center"
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,rgba(124,83,218,0.17),transparent_68%)]"
       >
         {/* Radial gradient for the container to give a faded look */}
         <div

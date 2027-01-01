@@ -13,18 +13,17 @@ export const TextGenerateEffect = ({
   const [scope, animate] = useAnimate();
   const wordsArray = words.split(" ");
   useEffect(() => {
-    console.log(wordsArray);
     animate(
       "span",
       {
         opacity: 1,
       },
       {
-        duration: 2,
-        delay: stagger(0.2),
+        duration: 0.35,
+        delay: stagger(0.05),
       }
     );
-  }, [animate, wordsArray]);
+  }, [animate, words]);
 
   const renderWords = () => {
     return (

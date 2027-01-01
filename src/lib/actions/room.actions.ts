@@ -5,7 +5,7 @@ import { liveblocks } from '../liveblocks';
 import { revalidatePath } from 'next/cache';
 import { getAccessType, parseStringify } from '../utils';
 import { redirect } from 'next/navigation';
-import { branches, requireEditor, requireMember } from '../branches';
+import { branches, requireEditor, requireMember, revisions } from '../branches';
 import { currentUser } from '@clerk/nextjs/server';
 
 
@@ -148,8 +148,9 @@ export const removeCollaborator = async ({ roomId, email }: {roomId: string, ema
 export const deleteDocument = async (roomId: string) => {
   try {
     await requireEditor(roomId);
-    const children = await branches(roomId);
+    const [children, history] = await Promise.all([branches(roomId), revisions(roomId)]);
     await Promise.all(children.map(child => liveblocks.deleteRoom(child.id)));
+    await Promise.all(history.map(snapshot => liveblocks.deleteRoom(snapshot.id)));
     await liveblocks.deleteRoom(roomId);
     revalidatePath('/');
   } catch (error) {

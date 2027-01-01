@@ -2,7 +2,7 @@
 
 import { memo, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, GitCompare, GitMerge, LoaderCircle, RefreshCw, X } from 'lucide-react';
-import { compareBranch, mergeBranch } from '@/lib/actions/merge.actions';
+import { compareBranch, mergeBranch, reviewRequest } from '@/lib/actions/merge.actions';
 import { changedPhrase, compareLines, type Section } from '@/lib/branch-diff';
 import ThemeSwitch from '../ThemeSwitch';
 
@@ -100,13 +100,34 @@ export default function BranchReview({ id, branch, initial }: {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'confirm' | 'saving' | 'refresh' | 'done'>(initial ? 'ready' : 'refresh');
   const [message, setMessage] = useState(initial ? '' : 'Comparison unavailable. Check your connection and access.');
   const busy = phase === 'loading' || phase === 'saving';
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [reviewer, setReviewer] = useState('');
 
-  async function load() {
+  async function request(action: 'request' | 'approve' | 'close') {
+    if (!review) return;
+    setPhase('saving');
+    setMessage('Updating review…');
+    try {
+      await reviewRequest(id, branch, review.version, action, reviewer);
+      await load();
+    } catch {
+      setMessage('Could not update this request. Refresh to check the latest version and reviewer.');
+      setPhase('refresh');
+    }
+  }
+
+  async function load(next: Record<string, string> = {}) {
     setPhase('loading');
     setMessage('Loading both versions…');
     setProposed(true);
     try {
-      const result = await compareBranch(id, branch);
+      const result = await compareBranch(id, branch, next);
+      if (Object.keys(next).length && result.version !== review?.version) {
+        setMessage('A version changed. Refresh to review the latest edits.');
+        setPhase('refresh');
+        return;
+      }
+      setChoices(next);
       setReview(result);
       setPhase('ready');
       setMessage('');
@@ -121,7 +142,7 @@ export default function BranchReview({ id, branch, initial }: {
     setPhase('saving');
     setMessage('Merging and checking main…');
     try {
-      const result = await mergeBranch(id, branch, review.version);
+      const result = await mergeBranch(id, branch, review.version, choices);
       setPhase(result === 'stale' || result === 'unverified' ? 'refresh' : 'done');
       setMessage({
         stale: 'A version changed. Refresh and review before merging.',
@@ -152,8 +173,37 @@ export default function BranchReview({ id, branch, initial }: {
           <button key={label} disabled={busy} aria-pressed={proposed === (index === 0)}
             className="border-b-2 border-transparent py-3 aria-pressed:border-blue-400 aria-pressed:font-semibold"
             onClick={() => { setProposed(index === 0); if (phase === 'confirm') setPhase('ready'); }}>{label}</button>)}
-        <button disabled={busy} title="Refresh comparison" aria-label="Refresh comparison" className={button + ' ml-auto'} onClick={load}><RefreshCw size={14}/></button>
+        <button disabled={busy} title="Refresh comparison" aria-label="Refresh comparison" className={button + ' ml-auto'} onClick={() => load()}><RefreshCw size={14}/></button>
       </div>
+      {review?.changed && phase !== 'done' && <div className="max-h-[30dvh] overflow-auto px-4 pb-2 text-xs">
+        {review.canMerge && <fieldset disabled={phase !== 'ready'} className="flex flex-wrap items-center gap-2">
+          {review.reviewer ? <>
+            <strong>{review.approved ? 'Approved by' : 'Review requested from'} {review.reviewer}</strong>
+            {review.assigned && !review.approved && proposed && <button className={button} onClick={() => request('approve')}>Approve changes</button>}
+            {review.requested && <button className={button} onClick={() => request('close')}>Close request</button>}
+          </> : review.editors.length > 0 && !Object.keys(choices).length && <>
+            <select aria-label="Reviewer" className="max-w-full rounded border border-slate-500/40 bg-slate-800 p-1.5 text-white" value={reviewer} onChange={event => setReviewer(event.target.value)}>
+              <option value="">Choose an editor</option>
+              {review.editors.map(email => <option key={email}>{email}</option>)}
+            </select>
+            <button className={button} disabled={!reviewer} onClick={() => request('request')}>Request review</button>
+          </>}
+        </fieldset>}
+        {proposed && review.overlaps.length > 0 && <details className="mt-2 rounded-md border border-amber-500/50 p-2">
+          <summary className="cursor-pointer">Edited on both branches · {review.overlaps.length} paragraphs</summary>
+          {review.overlaps.map(item => <fieldset key={item.key} disabled={!review.canMerge || !!review.reviewer || phase !== 'ready'} className="mt-2 grid gap-2 sm:grid-cols-3">
+            {(['main', 'draft', 'combined'] as const).map(side =>
+              <button key={side} aria-pressed={(choices[item.key] || 'combined') === side}
+                className="rounded border border-slate-500/40 p-2 text-left whitespace-pre-wrap [overflow-wrap:anywhere] aria-pressed:border-blue-400 aria-pressed:bg-blue-500/10"
+                onClick={() => {
+                  const next = { ...choices };
+                  if (side === 'combined') delete next[item.key];
+                  else next[item.key] = side;
+                  void load(next);
+                }}><strong className="block capitalize">{side}</strong>{item[side]}</button>)}
+          </fieldset>)}
+        </details>}
+      </div>}
       {review ? <Comparison key={review.version + proposed} review={review} proposed={proposed}/> :
         <div className="grid flex-1 place-items-center border-t border-slate-500/30">{busy && <LoaderCircle className="animate-spin"/>}</div>}
       <footer className="flex flex-wrap items-center gap-3 border-t border-slate-500/30 p-4">
@@ -162,8 +212,8 @@ export default function BranchReview({ id, branch, initial }: {
             'Preview labels show text styles. All formatting carries over. Overlapping edits combine automatically.')}
         </p>
         <a className="text-xs underline" href={'/documents/' + encodeURIComponent(id)} target="_blank" rel="noopener noreferrer">Open main</a>
-        {phase === 'refresh' && <button className={button} onClick={load}>Refresh preview</button>}
-        {review?.canMerge && review.changed && proposed && (phase === 'ready' || phase === 'confirm') &&
+        {phase === 'refresh' && <button className={button} onClick={() => load()}>Refresh preview</button>}
+        {review?.canMerge && (!review.reviewer || review.approved) && review.changed && proposed && (phase === 'ready' || phase === 'confirm') &&
           <button className={primary} onClick={() => phase === 'confirm' ? void confirm() : setPhase('confirm')}>
             <GitMerge size={15}/>{phase === 'confirm' ? 'Confirm merge' : 'Merge into main'}
           </button>}

@@ -13,10 +13,11 @@ import Loader from './Loader';
 import ShareModal from './ShareModal';
 import ThemeSwitch from './ThemeSwitch';
 
-const CollaborativeRoom = ({ documentId: roomId, roomId: activeRoom, branch, names, roomMetadata,users,currentUserType }: {
+const CollaborativeRoom = ({ documentId: roomId, roomId: activeRoom, branch, names, labels, roomMetadata,users,currentUserType }: {
     documentId: string;
     branch: string;
     names: string[];
+    labels: Record<string, string>;
     roomId: string;
     roomMetadata: {
       title: string;
@@ -143,7 +144,7 @@ const CollaborativeRoom = ({ documentId: roomId, roomId: activeRoom, branch, nam
 
 
               </Header>
-              <Editor documentId={roomId} branch={branch} names={names} currentUserType={currentUserType}/>
+              <Editor documentId={roomId} branch={branch} names={names} labels={labels} currentUserType={currentUserType}/>
             </div>
           </ClientSideSuspense>
         </RoomProvider>

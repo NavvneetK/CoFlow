@@ -178,7 +178,8 @@
   }
 
   .header {
-    min-height: 92px;
+    min-height: 64px;
+    flex-shrink: 0;
     min-width: 100%;
     flex-wrap: nowrap;
     background: #0b1527;
@@ -189,6 +190,19 @@
     gap: 0.5rem;
     padding-left: 1rem;
     padding-right: 1rem;
+  }
+
+  .header > a:first-child {
+    flex-shrink: 0;
+    align-items: center;
+  }
+  .header > a:first-child img { width: 76px; height: 46px; object-fit: contain; }
+  .header > a:first-child img:first-child { width: 48px; }
+  .header > div { min-width: 0; }
+  @media (max-width: 720px) {
+    .header { padding-inline: 8px; min-height: 56px; }
+    .header > a:first-child img:last-child, .header .collaborators-list { display: none; }
+    .header > div:last-child { flex: none; }
   }
 
   .document-list-container {

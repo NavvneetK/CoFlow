@@ -4,7 +4,7 @@ import { getClerkUsers } from '@/lib/actions/user.actions';
 import { notFound, redirect } from 'next/navigation';
 import React from 'react'
 
-import { branchNames, branchId, memberRoom, requireMember } from '@/lib/branches';
+import { branchDirectory, branchId, memberRoom, requireMember } from '@/lib/branches';
 import { validBranch } from '@/lib/branch-name';
 
 const Document = async ({ params, searchParams }: {
@@ -15,9 +15,9 @@ const Document = async ({ params, searchParams }: {
   const { room, email } = await requireMember(id).catch(() => redirect('/'));
     const name = (await searchParams).branch ?? 'main';
     if (name !== 'main' && !validBranch(name)) notFound();
-    const [active, names, users] = await Promise.all([
+    const [active, directory, users] = await Promise.all([
       name === 'main' ? room : memberRoom(id, email, false, name).then(result => result.room).catch(() => notFound()),
-      branchNames(id, email).catch(() => ['main']),
+      branchDirectory(id, email).catch(() => ({ names: ['main'], labels: {} })),
       getClerkUsers({ userIds: Object.keys(room.usersAccesses) }),
     ]);
 
@@ -42,7 +42,8 @@ const Document = async ({ params, searchParams }: {
       roomId={branchId(id, name)}
       documentId={id}
       branch={name}
-      names={names}
+      names={directory.names}
+      labels={directory.labels}
       roomMetadata={{
         ...room.metadata,
         creatorId: Array.isArray(room.metadata.creatorId) ? room.metadata.creatorId.join(', ') : room.metadata.creatorId,
