@@ -35,11 +35,13 @@ function hash(bytes: Uint8Array) {
 async function snapshots(id: string, name: string, write: boolean) {
   if (!validBranch(name)) throw Error('Invalid branch');
   const email = await memberEmail();
-  const [base, incoming] = await Promise.all(['main', name].map(async branch => {
+  const versions = await Promise.all(['main', name].map(async branch => {
     const { room } = await memberRoom(id, email, write, branch);
-    return new Uint8Array(await liveblocks.getYjsDocumentAsBinaryUpdate(room.id));
+    const bytes = new Uint8Array(await liveblocks.getYjsDocumentAsBinaryUpdate(room.id));
+    return { bytes, writable: room.usersAccesses[email]?.some(access => access === 'room:write') };
   }));
-  return { base, incoming, version: hash(base) + hash(incoming) };
+  const [base, incoming] = versions.map(version => version.bytes);
+  return { base, incoming, version: hash(base) + hash(incoming), canMerge: versions.every(version => version.writable) };
 }
 
 function applyBranch(target: Y.Doc, incoming: Uint8Array) {
@@ -52,7 +54,7 @@ function applyBranch(target: Y.Doc, incoming: Uint8Array) {
 }
 
 export async function compareBranch(id: string, name: string) {
-  const { base, incoming, version } = await snapshots(id, name, false);
+  const { base, incoming, version, canMerge } = await snapshots(id, name, false);
   const target = new Y.Doc();
   const branch = new Y.Doc();
   try {
@@ -65,7 +67,7 @@ export async function compareBranch(id: string, name: string) {
     // Capture only the CRDT operations main has not received, including deletions.
     const update = applyBranch(target, incoming);
     const after = readText(root);
-    return { before, sourceText, after, version, changed: !!update };
+    return { before, sourceText, after, version, changed: !!update, canMerge };
   } finally {
     target.destroy();
     branch.destroy();

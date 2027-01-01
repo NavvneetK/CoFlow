@@ -1,10 +1,10 @@
 'use client';
 
 import { memo, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, GitCompare, GitMerge, LoaderCircle, RefreshCw } from 'lucide-react';
+import { ArrowDown, ArrowUp, GitCompare, GitMerge, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { compareBranch, mergeBranch } from '@/lib/actions/merge.actions';
 import { changedPhrase, compareLines, type Section } from '@/lib/branch-diff';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ui/dialog';
+import ThemeSwitch from '../ThemeSwitch';
 
 type Review = Awaited<ReturnType<typeof compareBranch>>;
 const button = 'inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-500/40 px-3 py-1.5 text-xs font-medium hover:bg-slate-400/15 disabled:opacity-50';
@@ -92,37 +92,32 @@ function Comparison({ review, proposed }: { review: Review; proposed: boolean })
   </>;
 }
 
-export default function BranchReview({ id, branch, editor, ready }: {
-  id: string; branch: string; editor: boolean; ready: boolean;
+export default function BranchReview({ id, branch, initial }: {
+  id: string; branch: string; initial: Review | null;
 }) {
-  const [open, setOpen] = useState(false);
-  const [review, setReview] = useState<Review>();
+  const [review, setReview] = useState(initial);
   const [proposed, setProposed] = useState(true);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'confirm' | 'saving' | 'refresh' | 'done'>('loading');
-  const [message, setMessage] = useState('');
-  const request = useRef(0);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'confirm' | 'saving' | 'refresh' | 'done'>(initial ? 'ready' : 'refresh');
+  const [message, setMessage] = useState(initial ? '' : 'Comparison unavailable. Check your connection and access.');
   const busy = phase === 'loading' || phase === 'saving';
 
   async function load() {
-    const token = ++request.current;
     setPhase('loading');
     setMessage('Loading both versions…');
     setProposed(true);
     try {
       const result = await compareBranch(id, branch);
-      if (request.current !== token) return;
       setReview(result);
       setPhase('ready');
-      setMessage(result.changed ? '' : 'Main already includes this branch.');
+      setMessage('');
     } catch {
-      if (request.current !== token) return;
       setPhase('refresh');
       setMessage('Comparison unavailable. Check your connection and access.');
     }
   }
 
   async function confirm() {
-    if (!review || !proposed || !ready || !editor || phase !== 'confirm') return;
+    if (!review?.canMerge || !proposed || phase !== 'confirm') return;
     setPhase('saving');
     setMessage('Merging and checking main…');
     try {
@@ -140,46 +135,38 @@ export default function BranchReview({ id, branch, editor, ready }: {
     }
   }
 
-  return <Dialog open={open} onOpenChange={next => {
-    if (phase === 'saving') return;
-    setOpen(next);
-    if (next) {
-      setReview(undefined);
-      void load();
-    } else request.current++;
-  }}>
-    <DialogTrigger disabled={!ready} aria-label="Compare with main" title="Compare with main"
-      className={button + ' h-8 shrink-0'}>
-      <GitCompare size={16}/><span className="hidden lg:inline">Compare</span>
-    </DialogTrigger>
-    <DialogContent showCloseButton={phase !== 'saving'} className="branch-review flex h-[92dvh] max-w-[98vw] flex-col gap-0 overflow-hidden border-slate-500/50 bg-[#10161f] p-0 text-sm text-[#f0f6fc] sm:max-w-[min(1120px,94vw)]">
-      <div className="px-5 pt-5 pr-12">
-        <DialogTitle className="flex items-center gap-2"><GitCompare size={20}/>Compare changes</DialogTitle>
-        <DialogDescription className="mt-3 break-all text-inherit">
+  return <main className="branch-review mx-auto flex h-dvh max-w-[1440px] flex-col overflow-hidden bg-[#10161f] text-sm text-[#f0f6fc]">
+      <div className="px-5 pt-5">
+        <div className="flex items-center gap-2">
+          <h1 className="mr-auto flex items-center gap-2 text-lg font-semibold"><GitCompare size={20}/>Compare changes</h1>
+          <ThemeSwitch />
+          <button className={button} aria-label="Close comparison" disabled={phase === 'saving'} onClick={() => window.close()}><X size={18}/></button>
+        </div>
+        <p className="mt-3 break-all">
           <code className="rounded bg-blue-500/15 px-2 py-1">{branch}</code> → <code className="rounded bg-blue-500/15 px-2 py-1">main</code>
-        </DialogDescription>
+          <span className="ml-3 text-xs opacity-75">Saved versions · Refresh to include new edits</span>
+        </p>
       </div>
       <div className="mt-3 flex items-center gap-4 px-4 text-xs sm:text-sm">
         {['Proposed changes to main', 'Draft vs. main'].map((label, index) =>
           <button key={label} disabled={busy} aria-pressed={proposed === (index === 0)}
             className="border-b-2 border-transparent py-3 aria-pressed:border-blue-400 aria-pressed:font-semibold"
             onClick={() => { setProposed(index === 0); if (phase === 'confirm') setPhase('ready'); }}>{label}</button>)}
-        <button disabled={!ready || busy} title="Refresh comparison" aria-label="Refresh comparison" className={button + ' ml-auto'} onClick={load}><RefreshCw size={14}/></button>
+        <button disabled={busy} title="Refresh comparison" aria-label="Refresh comparison" className={button + ' ml-auto'} onClick={load}><RefreshCw size={14}/></button>
       </div>
       {review ? <Comparison key={review.version + proposed} review={review} proposed={proposed}/> :
         <div className="grid flex-1 place-items-center border-t border-slate-500/30">{busy && <LoaderCircle className="animate-spin"/>}</div>}
       <footer className="flex flex-wrap items-center gap-3 border-t border-slate-500/30 p-4">
         <p role="status" className="min-w-44 flex-1 text-xs">
-          {message || (phase === 'confirm' ? 'Merge all changes, including formatting, into main?' :
+          {message || (!review?.changed ? 'Main already includes this branch.' : phase === 'confirm' ? 'Merge all changes, including formatting, into main?' :
             'Preview labels show text styles. All formatting carries over. Overlapping edits combine automatically.')}
         </p>
         <a className="text-xs underline" href={'/documents/' + encodeURIComponent(id)} target="_blank" rel="noopener noreferrer">Open main</a>
-        {phase === 'refresh' && <button className={button} disabled={!ready} onClick={load}>Refresh preview</button>}
-        {editor && review?.changed && proposed && (phase === 'ready' || phase === 'confirm') &&
-          <button className={primary} disabled={!ready} onClick={() => phase === 'confirm' ? void confirm() : setPhase('confirm')}>
+        {phase === 'refresh' && <button className={button} onClick={load}>Refresh preview</button>}
+        {review?.canMerge && review.changed && proposed && (phase === 'ready' || phase === 'confirm') &&
+          <button className={primary} onClick={() => phase === 'confirm' ? void confirm() : setPhase('confirm')}>
             <GitMerge size={15}/>{phase === 'confirm' ? 'Confirm merge' : 'Merge into main'}
           </button>}
       </footer>
-    </DialogContent>
-  </Dialog>;
+  </main>;
 }

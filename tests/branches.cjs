@@ -118,6 +118,7 @@ test('preview combines independent edits, blocks stale merges and applies exactl
   const draft = rooms.get(branchId('doc', 'draft')).doc.get('root', Y.XmlText).toDelta()[0].insert;
   draft.insert(5, ' draft');
   const first = await compareBranch('doc', 'draft');
+  assert.equal(first.canMerge, true);
   assert.equal(first.sourceText, 'base draft');
   paragraph.insert(1, 'main ');
   assert.equal(await mergeBranch('doc', 'draft', first.version), 'stale');
@@ -125,6 +126,7 @@ test('preview combines independent edits, blocks stale merges and applies exactl
   assert.equal(preview.before, 'main base');
   assert.equal(preview.after, 'main base draft');
   emailAddress = 'reader@example.org';
+  assert.equal((await compareBranch('doc', 'draft')).canMerge, false);
   assert.equal((await compareBranch('doc', 'draft')).after, preview.after);
   await assert.rejects(mergeBranch('doc', 'draft', preview.version), /Forbidden/);
   emailAddress = 'editor@example.org';
