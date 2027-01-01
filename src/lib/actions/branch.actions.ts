@@ -1,6 +1,6 @@
 'use server';
 
-import { branchId, branchNames, requireEditor, requireMember } from '../branches';
+import { branchId, branchNames, memberRoom, requireMember } from '../branches';
 import { validBranch } from '../branch-name';
 import { liveblocks } from '../liveblocks';
 
@@ -15,15 +15,19 @@ export async function createBranch(id: string, source: string, name: string) {
   }
   const target = branchId(id, name);
   try {
-    await requireEditor(id);
+    const { email } = await requireMember(id, true);
     const from = branchId(id, source);
-    if (source !== 'main') await requireMember(id, true, source);
-    const snapshot = await liveblocks.getYjsDocumentAsBinaryUpdate(from);
-    // A deterministic ID reserves the name atomically. Keep it private until seeded.
-    await liveblocks.createRoom(target, { defaultAccesses: [] });
+    if (source !== 'main') await memberRoom(id, email, true, source);
+    // Wait for both results so cleanup only removes a reservation we own.
+    const [reservation, snapshot] = await Promise.allSettled([
+      liveblocks.createRoom(target, { defaultAccesses: [] }),
+      liveblocks.getYjsDocumentAsBinaryUpdate(from),
+    ]);
+    if (reservation.status === 'rejected') throw reservation.reason;
     try {
-      await liveblocks.sendYjsBinaryUpdate(target, new Uint8Array(snapshot));
-      const main = await requireEditor(id);
+      if (snapshot.status === 'rejected') throw snapshot.reason;
+      await liveblocks.sendYjsBinaryUpdate(target, new Uint8Array(snapshot.value));
+      const { room: main } = await memberRoom(id, email, true);
       try {
         await liveblocks.updateRoom(target, {
           metadata: { documentId: id, branch: name },

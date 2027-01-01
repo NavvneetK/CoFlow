@@ -36,9 +36,21 @@ html[data-workspace-light] {
 [data-workspace-light] .branch-menu [role="alert"] { color: #b42318; }
 [data-workspace-light] .branch-menu :is(div, span, button) { border-color: var(--line); }
 [data-workspace-light] .branch-menu input:focus { border-color: #0969da; }
-[data-workspace-light] .branch-bar :is([aria-haspopup], [aria-label="Copy branch link"]) {
+[data-workspace-light] .branch-bar :is([aria-haspopup], [aria-label="Copy branch link"], [aria-label="Compare with main"]) {
   background: #f6f8fa;
   border-color: var(--line);
+}
+.branch-bar button, .branch-menu button, .branch-review button {
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.branch-review [data-change] { content-visibility: auto; contain-intrinsic-size: auto 100px; }
+.branch-review button:disabled { cursor: default; }
+@media (max-width: 520px) {
+  .branch-bar { padding-inline: 8px; gap: 5px; }
+  .branch-bar button { padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .branch-review, .branch-menu { animation: none; }
 }
 [data-workspace-light] .branch-menu button:is(:hover, :focus-visible),
 [data-workspace-light] .toolbar button.toolbar-item:is(.active, :hover),

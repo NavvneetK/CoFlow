@@ -8,10 +8,20 @@ export function branchId(id: string, name: string) {
   return name === 'main' ? id : `branch:${id}:${name}`;
 }
 
-export async function requireMember(id: string, edit = false, name = 'main') {
+export async function memberEmail() {
   const user = await currentUser();
   const email = user?.emailAddresses[0]?.emailAddress;
-  if (!email || typeof id !== 'string' || id.startsWith('branch:')) throw Error('Forbidden');
+  if (!email) throw Error('Forbidden');
+  return email;
+}
+
+export async function requireMember(id: string, edit = false, name = 'main') {
+  return memberRoom(id, await memberEmail(), edit, name);
+}
+
+// Reuse the authenticated identity for multiple room checks within one request.
+export async function memberRoom(id: string, email: string, edit = false, name = 'main') {
+  if (typeof id !== 'string' || id.startsWith('branch:')) throw Error('Forbidden');
   const room = await liveblocks.getRoom(branchId(id, name));
   if (name !== 'main' && (room.metadata.documentId !== id || room.metadata.branch !== name)) throw Error('Unknown branch');
   const access = room.usersAccesses[email];

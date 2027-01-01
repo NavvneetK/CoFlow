@@ -1,12 +1,10 @@
 
 import CollaborativeRoom from '@/components/CollaborativeRoom'
-import { getDocument } from '@/lib/actions/room.actions';
 import { getClerkUsers } from '@/lib/actions/user.actions';
-import { currentUser } from '@clerk/nextjs/server';
 import { notFound, redirect } from 'next/navigation';
 import React from 'react'
 
-import { branchNames, branchId, requireMember } from '@/lib/branches';
+import { branchNames, branchId, memberRoom, requireMember } from '@/lib/branches';
 import { validBranch } from '@/lib/branch-name';
 
 const Document = async ({ params, searchParams }: {
@@ -14,20 +12,11 @@ const Document = async ({ params, searchParams }: {
   searchParams: Promise<{ branch?: string | string[] }>;
 }) => {
   const { id } = await params;
-  const clerkUser = await currentUser();
-  if (!clerkUser) redirect('/');
-
-  const room = await getDocument(id);
-
-    if(!room) 
-      redirect('/');
-
-
-    const email = clerkUser.emailAddresses[0].emailAddress;
+  const { room, email } = await requireMember(id).catch(() => redirect('/'));
     const name = (await searchParams).branch ?? 'main';
     if (name !== 'main' && !validBranch(name)) notFound();
     const [active, names, users] = await Promise.all([
-      name === 'main' ? room : requireMember(id, false, name).then(result => result.room).catch(() => notFound()),
+      name === 'main' ? room : memberRoom(id, email, false, name).then(result => result.room).catch(() => notFound()),
       branchNames(id, email).catch(() => ['main']),
       getClerkUsers({ userIds: Object.keys(room.usersAccesses) }),
     ]);

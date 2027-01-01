@@ -33,6 +33,64 @@ const { createBranch, refreshBranches } = require('../src/lib/actions/branch.act
 const { branchId } = require('../src/lib/branches');
 const { uniqueBranches } = require('../src/lib/branch-name');
 const { compareBranch, mergeBranch } = require('../src/lib/actions/merge.actions');
+const { compareLines, changedPhrase } = require('../src/lib/branch-diff');
+
+test('comparison groups nearby replacements and bounds large rewrites', () => {
+  const shared = 'unchanged\n'.repeat(5000);
+  const diff = compareLines(shared + 'ship Monday\nend', shared + 'ship Friday\nend');
+  assert.equal(diff.large, false);
+  assert.equal(diff.added, 1);
+  assert.equal(diff.removed, 1);
+  assert.equal(diff.sections[1].oldLine, 5001);
+  assert.deepEqual(changedPhrase('ship Friday', 'ship Monday'), ['ship ', 'Friday', '']);
+  assert.equal(compareLines(shared, 'different\n'.repeat(5000)).large, true);
+  assert.equal(compareLines('', 'first').added, 1);
+  assert.equal(compareLines('last', '').removed, 1);
+});
+
+test('a concurrent write during confirmation requires checking main', async t => {
+  await liveblocks.createRoom('doc', { usersAccesses: { [emailAddress]: ['room:write'] } });
+  const main = rooms.get('doc').doc.get('root', Y.XmlText);
+  main.insert(0, 'original');
+  await createBranch('doc', 'main', 'draft');
+  rooms.get(branchId('doc', 'draft')).doc.get('root', Y.XmlText).insert(0, 'draft ');
+  const review = await compareBranch('doc', 'draft');
+  const send = liveblocks.sendYjsBinaryUpdate;
+  t.mock.method(liveblocks, 'sendYjsBinaryUpdate', async (id, bytes) => {
+    main.insert(0, 'concurrent ');
+    await send(id, bytes);
+  });
+  assert.equal(await mergeBranch('doc', 'draft', review.version), 'unverified');
+  assert.match(main.toString(), /concurrent/);
+  assert.match(main.toString(), /draft/);
+});
+
+test('snapshot failure releases a new reservation and preserves duplicates', async t => {
+  await liveblocks.createRoom('doc', { usersAccesses: { [emailAddress]: ['room:write'] } });
+  await createBranch('doc', 'main', 'existing');
+  t.mock.method(liveblocks, 'getYjsDocumentAsBinaryUpdate', async () => { throw Error('offline'); });
+  assert.ok(await createBranch('doc', 'main', 'retry'));
+  assert.ok(await createBranch('doc', 'main', 'existing'));
+  assert.deepEqual(await refreshBranches('doc'), ['main', 'existing']);
+});
+
+test('format-only edits appear in the proposed result', async () => {
+  await liveblocks.createRoom('doc', { usersAccesses: { [emailAddress]: ['room:write'] } });
+  const root = rooms.get('doc').doc.get('root', Y.XmlText);
+  const paragraph = new Y.XmlText();
+  root.insertEmbed(0, paragraph);
+  const marker = new Y.Map();
+  marker.set('__type', 'text');
+  paragraph.insertEmbed(0, marker);
+  paragraph.insert(1, 'notice');
+  await createBranch('doc', 'main', 'draft');
+  const draft = rooms.get(branchId('doc', 'draft')).doc.get('root', Y.XmlText);
+  draft.toDelta()[0].insert.toDelta()[0].insert.set('__format', 1);
+  const review = await compareBranch('doc', 'draft');
+  assert.equal(review.before, 'notice');
+  assert.equal(review.after, '[bold] notice [/]');
+  assert.equal(await mergeBranch('doc', 'draft', review.version), 'merged');
+});
 
 test('initial and refreshed menus contain one main and one row per branch', () => {
   assert.deepEqual(uniqueBranches(['main', 'main', 'draft', 'draft'], 'draft'), ['main', 'draft']);

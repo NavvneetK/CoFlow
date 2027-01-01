@@ -27,6 +27,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
   const ready = connected && status === 'synchronized';
   const editor = currentUserType === 'editor';
   const [open, setOpen] = useState(false);
+  const [newBranch, setNewBranch] = useState(false);
   const [list, setList] = useState(() => uniqueBranches(names, branch));
   const branchUrl = (name: string) => branchPath(documentId, name);
   const [query, setQuery] = useState('');
@@ -34,7 +35,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
   const [switching, startTransition] = useTransition();
   const [creating, setCreating] = useState(false);
   const busy = creating || switching;
-  const switchTo = (next: string) => startTransition(() => router.push(branchUrl(next)));
+  const switchTo = (next: string) => startTransition(() => router.push(branchUrl(next), { scroll: false }));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -43,7 +44,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
   const canCreate = editor && !!name && !list.includes(name);
 
   useEffect(() => {
-    if (!open || !connected) return;
+    if (!open || !connected || newBranch) return;
     let active = true;
     refreshBranches(documentId).then(items => {
       if (active) setList(uniqueBranches(items, branch));
@@ -51,7 +52,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
       if (active) setError('Could not refresh branches. Showing the last known list.');
     });
     return () => { active = false; };
-  }, [open, connected, documentId, branch]);
+  }, [open, connected, documentId, branch, newBranch]);
 
   useEffect(() => {
     if (!notice) return;
@@ -68,8 +69,9 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
     }
   }
 
-  function toggle(next: boolean) {
+  function toggle(next: boolean, createMode = false) {
     if (busy) return;
+    setNewBranch(createMode);
     setOpen(next);
     setQuery('');
     setError('');
@@ -104,23 +106,28 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
           onOpenAutoFocus={event => { event.preventDefault(); input.current?.focus(); }}
           className="branch-menu z-[100] flex max-h-[var(--radix-popover-content-available-height)] w-[min(340px,92vw)] flex-col overflow-hidden rounded-xl border-[#3d444d] bg-[#151b23] p-0 text-sm text-[#f0f6fc] shadow-2xl">
           <div className="flex items-center justify-between px-4 pt-3 font-semibold">
-            {editor ? 'Switch or create a branch' : 'Switch branches'}
+            {newBranch ? 'Create a branch' : editor ? 'Switch or create a branch' : 'Switch branches'}
             <button aria-label="Close branch menu" onClick={() => toggle(false)} className="rounded p-1 text-[#9198a1] hover:bg-[#262c36]"><X size={16} /></button>
           </div>
           <div className="relative m-3">
             <Search size={15} className="absolute top-2.5 left-2.5 text-[#9198a1]" />
-            <input ref={input} value={query} disabled={busy} aria-label="Find a branch" autoComplete="off" spellCheck={false}
-              placeholder={editor ? 'Find or create a branch…' : 'Find a branch…'}
+            <input ref={input} value={query} disabled={busy} aria-label={newBranch ? 'Branch name' : 'Find a branch'} autoComplete="off" spellCheck={false}
+              placeholder={newBranch ? 'Name your branch' : editor ? 'Find or create a branch…' : 'Find a branch…'}
               className="h-9 w-full rounded-md border border-[#3d444d] bg-[#0d1117] pr-2 pl-8 outline-none focus:border-[#4493f8] focus:ring-1 focus:ring-[#4493f8]"
               onChange={event => { setQuery(event.target.value); setError(''); }}
               onKeyDown={event => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing || !ready || busy) return;
                 if (list.includes(name)) {
+                  if (newBranch) return;
                   if (name === branch) toggle(false);
                   else switchTo(name);
                 } else if (name) void create();
               }} />
           </div>
+          {newBranch ? <div className="px-4 pb-3 text-xs">
+            <p className="flex items-center gap-2"><GitFork size={14}/>Branch from <strong className="truncate">{branch}</strong></p>
+            {list.includes(name) && <p role="alert" className="mt-2">This name is already in use.</p>}
+          </div> : <>
           <div className="border-b border-[#30363d] px-4 pb-2 text-xs font-semibold text-[#9198a1]">Branches</div>
           <div className="max-h-64 overflow-y-auto py-1">
             {matches.map(item => (
@@ -136,13 +143,13 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
                 className="mr-2 rounded p-2 text-[#9198a1] hover:text-blue-400"><ExternalLink size={15} /></a>
               </div>
             ))}
-            {!matches.length && <p className="px-4 py-2 text-[#9198a1]">No matching branches</p>}
-          </div>
+            {!matches.length && !canCreate && <p className="px-4 py-2 text-[#9198a1]">No matching branches</p>}
+          </div></>}
           {canCreate && (validBranch(name) ? (
             <button className={row + ' border-t border-[#30363d] py-3'} disabled={!ready || busy} onClick={create}>
               <Plus size={17} className="shrink-0" />
-              <span className="break-all">{creating ? 'Creating' : 'Create branch'} <strong>{name}</strong>
-                <span className="block text-xs text-[#9198a1]">from {branch}</span>
+              <span className="break-all">{creating ? 'Creating…' : switching ? 'Opening…' : 'Create branch'} <strong>{name}</strong>
+                {!newBranch && <span className="block text-xs text-[#9198a1]">from {branch}</span>}
               </span>
             </button>
           ) : <p className="px-4 pb-3 text-xs text-[#e3b341]">Use 1–40 letters, digits, underscores or hyphens. Start with a letter or digit. Main is reserved.</p>)}
@@ -162,7 +169,7 @@ export default function BranchToolbar({ documentId, branch, names, currentUserTy
       <button onClick={copyLink} className={control} aria-label="Copy branch link" title="Copy branch link">
         <Copy size={15} /><span className="hidden md:inline">Copy link</span>
       </button>
-      {editor && <button onClick={() => toggle(true)} disabled={busy} aria-label="New branch" title="New branch"
+      {editor && <button onClick={() => toggle(true, true)} disabled={busy} aria-label="New branch" title="New branch"
         className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-white/10 bg-[#238636] px-3 font-medium text-white hover:bg-[#29903b]">
         <Plus size={16} /><span className="hidden sm:inline">New branch</span>
       </button>}
