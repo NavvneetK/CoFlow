@@ -39,6 +39,29 @@ const { compareBranch, mergeBranch } = require('../src/lib/actions/merge.actions
 const { compareLines, changedPhrase } = require('../src/lib/branch-diff');
 const { reviewRequest } = require('../src/lib/actions/merge.actions');
 const { manageBranch, workspace, saveRevision, restoreRevision } = require('../src/lib/actions/history.actions');
+const { POST: comparePreview } = require('../src/app/api/compare/route');
+
+test('compare endpoint returns a private diff without fork history and enforces access', async () => {
+  const preview = (branch = 'draft') => comparePreview(new Request('http://localhost/api/compare', {
+    method: 'POST', body: JSON.stringify({ id: 'doc', branch, choices: {} }),
+  }));
+  await liveblocks.createRoom('doc', { usersAccesses: { [emailAddress]: ['room:write'] } });
+  await createBranch('doc', 'main', 'draft');
+  const draft = rooms.get(branchId('doc', 'draft'));
+  draft.doc.get('root', Y.XmlText).insert(0, 'new paragraph');
+  rooms.delete(draft.metadata.fork);
+  const response = await preview();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const review = await response.json();
+  assert.equal(review.hasFork, false);
+  assert.equal(review.after, 'new paragraph');
+  assert.equal(await mergeBranch('doc', 'draft', review.version), 'merged');
+  assert.equal((await (await preview()).json()).changed, false);
+  assert.equal((await preview('main')).status, 400);
+  emailAddress = 'outsider@example.org';
+  assert.equal((await preview()).status, 403);
+});
 
 test('review assignment gates merging and approval expires on edits', async () => {
   const author = emailAddress;

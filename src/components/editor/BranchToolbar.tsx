@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useStatus } from '@liveblocks/react/suspense';
 import { useEditorStatus } from '@liveblocks/react-lexical';
 import { Check, ChevronDown, Copy, ExternalLink, GitBranch, GitCompare, GitFork, Plus, Search, X } from 'lucide-react';
@@ -175,21 +176,17 @@ export default function BranchToolbar({ documentId, branch, names, labels: initi
         {notice || <><span className={`size-2 shrink-0 rounded-full ${ready ? 'bg-[#3fb950]' : 'bg-[#d29922]'}`} />
           {!connected ? 'Connecting…' : ready ? 'Synced' : 'Syncing…'}</>}
       </span>
-      {branch !== 'main' && (
-        <a href={branchPath(documentId, 'main') + '/compare?branch=' + encodeURIComponent(branch)}
-          target="_blank" rel="noopener noreferrer" className={control + ' shrink-0'}
-          aria-label="Compare with main" title="Compare with main in a new window"
-          onClick={event => {
-            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-            const popup = window.open('', '_blank', 'popup,width=1180,height=850,resizable=yes,scrollbars=yes');
-            if (!popup) return; // Let the regular link open a tab if popups are blocked.
-            popup.opener = null;
-            popup.location.replace(event.currentTarget.href);
-            event.preventDefault();
-          }}>
+      {branch !== 'main' && (ready && !busy ? (
+        <Link href={branchPath(documentId, 'main') + '/compare?branch=' + encodeURIComponent(branch)}
+          prefetch={false} className={control + ' shrink-0'}
+          aria-label="Compare with main" title="Compare with main">
           <GitCompare size={16}/><span className="hidden lg:inline">Compare</span>
-        </a>
-      )}
+        </Link>
+      ) : (
+        <button disabled className={control + ' shrink-0 opacity-60'} title="Waiting for the draft to sync" aria-label="Waiting for sync before comparing">
+          <GitCompare size={16}/><span className="hidden lg:inline">Compare</span>
+        </button>
+      ))}
       <button onClick={copyLink} className={control} aria-label="Copy branch link" title="Copy branch link">
         <Copy size={15} /><span className="hidden md:inline">Copy link</span>
       </button>

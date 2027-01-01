@@ -39,6 +39,21 @@ function blocks(doc: Y.Doc) {
   return result;
 }
 
+// Fork history is optional. A slow or missing checkpoint must not block the live diff.
+async function forkSnapshot(key: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      liveblocks.getYjsDocumentAsBinaryUpdate(key),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 4000); }),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function snapshots(id: string, name: string, write: boolean) {
   if (!validBranch(name)) throw Error('Invalid branch');
   const email = await memberEmail();
@@ -48,7 +63,7 @@ async function snapshots(id: string, name: string, write: boolean) {
     const [snapshot, fork] = await Promise.all([
       liveblocks.getYjsDocumentAsBinaryUpdate(room.id),
       !write && branch !== 'main' && key.startsWith('revision:' + id + ':')
-        ? liveblocks.getYjsDocumentAsBinaryUpdate(key) : null,
+        ? forkSnapshot(key) : null,
     ]);
     return { bytes: new Uint8Array(snapshot), room, fork };
   }));
@@ -137,7 +152,7 @@ export async function compareBranch(id: string, name: string, choices: Record<st
       }
     }
     const after = readText(root);
-    return { before, sourceText, after, version, changed: !!update, canMerge, overlaps,
+    return { before, sourceText, after, version, changed: !!update, canMerge, overlaps, hasFork: !!forkBytes,
       reviewer, approved, assigned: reviewer === email, requested: source.metadata.requester === email,
       editors: canMerge ? editors.filter(user => user !== email) : [] };
   } finally {

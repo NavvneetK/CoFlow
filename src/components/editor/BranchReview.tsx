@@ -1,8 +1,9 @@
 'use client';
 
-import { memo, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, GitCompare, GitMerge, LoaderCircle, RefreshCw, X } from 'lucide-react';
-import { compareBranch, mergeBranch, reviewRequest } from '@/lib/actions/merge.actions';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { ArrowDown, ArrowLeft, ArrowUp, GitCompare, GitMerge, LoaderCircle, RefreshCw } from 'lucide-react';
+import { type compareBranch, mergeBranch, reviewRequest } from '@/lib/actions/merge.actions';
 import { changedPhrase, compareLines, type Section } from '@/lib/branch-diff';
 import ThemeSwitch from '../ThemeSwitch';
 
@@ -92,13 +93,12 @@ function Comparison({ review, proposed }: { review: Review; proposed: boolean })
   </>;
 }
 
-export default function BranchReview({ id, branch, initial }: {
-  id: string; branch: string; initial: Review | null;
-}) {
-  const [review, setReview] = useState(initial);
+export default function BranchReview({ id, branch }: { id: string; branch: string }) {
+  const [review, setReview] = useState<Review>();
   const [proposed, setProposed] = useState(true);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'confirm' | 'saving' | 'refresh' | 'done'>(initial ? 'ready' : 'refresh');
-  const [message, setMessage] = useState(initial ? '' : 'Comparison unavailable. Check your connection and access.');
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'confirm' | 'saving' | 'refresh' | 'done'>('loading');
+  const [message, setMessage] = useState('Loading both versions…');
+  const pending = useRef<AbortController | null>(null);
   const busy = phase === 'loading' || phase === 'saving';
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [reviewer, setReviewer] = useState('');
@@ -116,13 +116,31 @@ export default function BranchReview({ id, branch, initial }: {
     }
   }
 
-  async function load(next: Record<string, string> = {}) {
+  const load = useCallback(async (next: Record<string, string> = {}, expected?: string) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 15000);
     setPhase('loading');
     setMessage('Loading both versions…');
     setProposed(true);
     try {
-      const result = await compareBranch(id, branch, next);
-      if (Object.keys(next).length && result.version !== review?.version) {
+      const response = await fetch('/api/compare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, branch, choices: next }),
+        signal: controller.signal,
+      });
+      if (pending.current !== controller) return;
+      if (response.status === 403) {
+        setMessage('Check that you’re signed in and have access to both active branches.');
+        setPhase('refresh');
+        return;
+      }
+      if (!response.ok) throw Error('Comparison failed');
+      const result: Review = await response.json();
+      if (pending.current !== controller) return;
+      if (expected && result.version !== expected) {
         setMessage('A version changed. Refresh to review the latest edits.');
         setPhase('refresh');
         return;
@@ -130,12 +148,23 @@ export default function BranchReview({ id, branch, initial }: {
       setChoices(next);
       setReview(result);
       setPhase('ready');
-      setMessage('');
+      setMessage(result.changed && !result.hasFork ? 'Fork history unavailable. Review overlapping edits manually.' : '');
     } catch {
+      if (pending.current !== controller) return;
       setPhase('refresh');
-      setMessage('Comparison unavailable. Check your connection and access.');
+      setMessage(controller.signal.aborted ? 'Comparison timed out. Retry or return to the draft.' : 'Could not load both versions. Check your connection and retry.');
+    } finally {
+      clearTimeout(timeout);
     }
-  }
+  }, [id, branch]);
+
+  useEffect(() => {
+    void load();
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [load]);
 
   async function confirm() {
     if (!review?.canMerge || !proposed || phase !== 'confirm') return;
@@ -161,7 +190,9 @@ export default function BranchReview({ id, branch, initial }: {
         <div className="flex items-center gap-2">
           <h1 className="mr-auto flex items-center gap-2 text-lg font-semibold"><GitCompare size={20}/>Compare changes</h1>
           <ThemeSwitch />
-          <button className={button} aria-label="Close comparison" disabled={phase === 'saving'} onClick={() => window.close()}><X size={18}/></button>
+          <Link className={button} prefetch={false} href={'/documents/' + encodeURIComponent(id) + '?branch=' + encodeURIComponent(branch)}>
+            <ArrowLeft size={16}/>Back to draft
+          </Link>
         </div>
         <p className="mt-3 break-all">
           <code className="rounded bg-blue-500/15 px-2 py-1">{branch}</code> → <code className="rounded bg-blue-500/15 px-2 py-1">main</code>
@@ -199,20 +230,23 @@ export default function BranchReview({ id, branch, initial }: {
                   const next = { ...choices };
                   if (side === 'combined') delete next[item.key];
                   else next[item.key] = side;
-                  void load(next);
+                  void load(next, review.version);
                 }}><strong className="block capitalize">{side}</strong>{item[side]}</button>)}
           </fieldset>)}
         </details>}
       </div>}
       {review ? <Comparison key={review.version + proposed} review={review} proposed={proposed}/> :
-        <div className="grid flex-1 place-items-center border-t border-slate-500/30">{busy && <LoaderCircle className="animate-spin"/>}</div>}
+        <div className="grid flex-1 place-items-center border-t border-slate-500/30 px-6 text-center">
+          {busy ? <LoaderCircle aria-label="Loading comparison" className="animate-spin"/> :
+            <div><p>{message}</p><button className={button + ' mt-4'} onClick={() => load()}>Retry comparison</button></div>}
+        </div>}
       <footer className="flex flex-wrap items-center gap-3 border-t border-slate-500/30 p-4">
         <p role="status" className="min-w-44 flex-1 text-xs">
-          {message || (!review?.changed ? 'Main already includes this branch.' : phase === 'confirm' ? 'Merge all changes, including formatting, into main?' :
+          {(!review && !busy) ? '' : message || (!review?.changed ? 'Main already includes this branch.' : phase === 'confirm' ? 'Merge all changes, including formatting, into main?' :
             'Preview labels show text styles. All formatting carries over. Overlapping edits combine automatically.')}
         </p>
-        <a className="text-xs underline" href={'/documents/' + encodeURIComponent(id)} target="_blank" rel="noopener noreferrer">Open main</a>
-        {phase === 'refresh' && <button className={button} onClick={() => load()}>Refresh preview</button>}
+        <Link className="text-xs underline" prefetch={false} href={'/documents/' + encodeURIComponent(id)}>Open main</Link>
+        {phase === 'refresh' && review && <button className={button} onClick={() => load()}>Refresh preview</button>}
         {review?.canMerge && (!review.reviewer || review.approved) && review.changed && proposed && (phase === 'ready' || phase === 'confirm') &&
           <button className={primary} onClick={() => phase === 'confirm' ? void confirm() : setPhase('confirm')}>
             <GitMerge size={15}/>{phase === 'confirm' ? 'Confirm merge' : 'Merge into main'}

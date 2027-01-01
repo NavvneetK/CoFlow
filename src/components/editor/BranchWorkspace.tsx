@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { GitBranch, GitMerge, History, Network } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ui/dialog';
 import { manageBranch, restoreRevision, saveRevision, workspace } from '@/lib/actions/history.actions';
@@ -99,7 +100,9 @@ export default function BranchWorkspace({ id, branch, editor, ready, onUpdate }:
               {item.merged && <p className="flex items-center gap-1"><GitMerge size={13}/>Merged into main · {new Date(item.merged).toLocaleDateString()}</p>}
               {item.reviewer && <p>Reviewer · {item.reviewer}</p>}
             </div>
-            {item.state === 'active' && <a className={control} target="_blank" rel="noopener noreferrer" href={path + '/compare?branch=' + item.name}>Review</a>}
+            {item.state === 'active' && (ready && !busy
+              ? <Link className={control} prefetch={false} href={path + '/compare?branch=' + encodeURIComponent(item.name)}>Review</Link>
+              : <button className={control} disabled>Waiting for sync…</button>)}
             {editor && item.editable && <fieldset disabled={busy || !ready} className="flex gap-1">
               {item.state === 'active' ? <>
                 <button className={control} onClick={() => {
